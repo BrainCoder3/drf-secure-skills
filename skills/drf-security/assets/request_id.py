@@ -42,5 +42,10 @@ class RequestIdFilter:
     """logging.Filter-compatible (dictConfig '()' factory). Adds %(request_id)s to every record."""
 
     def filter(self, record):
-        record.request_id = _request_id.get()
+        rid = _request_id.get()
+        if rid == "-":
+            # django.request logs 4xx/5xx after the middleware chain returned (context already reset):
+            # Django attaches the request to the record, and the middleware stored the id on it.
+            rid = getattr(getattr(record, "request", None), "request_id", "-")
+        record.request_id = rid
         return True

@@ -185,6 +185,31 @@ class HealthScoreTests(unittest.TestCase):
         self.assertEqual(self.score()[1]["overall"], 100)
 
 
+class SettingsSplitAcrossModulesTests(unittest.TestCase):
+    """A hardened project may configure LOGGING/CSP outside settings.py: the scanner must not report them as missing."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+
+    def write(self, name, text):
+        with open(os.path.join(self.tmp.name, name), "w", encoding="utf-8") as fh:
+            fh.write(text)
+
+    def rules(self):
+        _, items = findings(self.tmp.name)
+        return {f["rule"] for f in items}
+
+    def test_missing_logging_and_csp_are_reported(self):
+        self.write("settings.py", "INSTALLED_APPS = []\n")
+        self.assertTrue({"DJ009", "DJ014"} <= self.rules())
+
+    def test_logging_imported_and_csp_in_middleware_are_accepted(self):
+        self.write("settings.py", "INSTALLED_APPS = []\nfrom .logging_config import LOGGING\n")
+        self.write("security_headers.py", 'def mw(r):\n    r["Content-Security-Policy"] = "default-src \'none\'"\n')
+        self.assertFalse({"DJ009", "DJ014"} & self.rules())
+
+
 class CatalogueTests(unittest.TestCase):
     def test_every_rule_has_complete_metadata(self):
         for rid, (sev, title, cwe, owasp, fix) in audit.RULES.items():

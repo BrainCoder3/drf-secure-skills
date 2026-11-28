@@ -221,7 +221,7 @@ def find_settings(root: str, excludes: list[str]) -> list[str]:
     return out
 
 
-def audit_settings(paths: list[str], root: str, c: Collector) -> None:
+def audit_settings(paths: list[str], root: str, c: Collector, csp_elsewhere: bool = False) -> None:
     if not paths:
         return
     texts = {p: read(p) for p in paths}
@@ -298,7 +298,7 @@ def audit_settings(paths: list[str], root: str, c: Collector) -> None:
     missing_hdr = [n for n in ("SECURE_CONTENT_TYPE_NOSNIFF", "X_FRAME_OPTIONS", "SECURE_REFERRER_POLICY") if not has(n)]
     if missing_hdr:
         add("DJ008", None, ", ".join(missing_hdr) + " not set")
-    if not has(r"SECURE_CSP|CSP_|CONTENT_SECURITY_POLICY|csp\.middleware|django_csp"):
+    if not csp_elsewhere and not has(r"SECURE_CSP|CSP_|CONTENT_SECURITY_POLICY|csp\.middleware|django_csp"):
         add("DJ009", None)
     if not has(r"AUTH_PASSWORD_VALIDATORS"):
         add("DJ010", None)
@@ -306,7 +306,7 @@ def audit_settings(paths: list[str], root: str, c: Collector) -> None:
         add("DJ011", None)
     if not has(r"DATA_UPLOAD_MAX_MEMORY_SIZE|MAX_UPLOAD|FILE_UPLOAD_MAX_MEMORY_SIZE"):
         add("DJ012", None)
-    if not has(r"\bLOGGING\s*="):
+    if not has(r"\bLOGGING\s*=|import[^\n]*\bLOGGING\b"):
         add("DJ014", None)
 
     if has(r"SIMPLE_JWT"):
@@ -725,7 +725,12 @@ def main(argv: Optional[list[str]] = None) -> int:
 
     c = Collector()
     settings_files = find_settings(root, a.exclude)
-    audit_settings(settings_files, root, c)
+    csp_elsewhere = False
+    for p in py_files(root, a.exclude):            # a CSP header set by a middleware/proxy module counts
+        if not is_test_path(os.path.relpath(p, root)) and "Content-Security-Policy" in read(p):
+            csp_elsewhere = True
+            break
+    audit_settings(settings_files, root, c, csp_elsewhere)
     audit_urls(root, a.exclude, c)
     n_files = 0
     for p in py_files(root, a.exclude):
