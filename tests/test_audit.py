@@ -1,0 +1,153 @@
+"""Tests for skills/drf-security/scripts/audit.py (stdlib unittest: python -m unittest discover -s tests -v)."""
+import contextlib
+import importlib.util
+import io
+import json
+import os
+import sys
+import tempfile
+import unittest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+FIXTURES = os.path.join(ROOT, "tests", "fixtures")
+
+
+def load(path, name):
+    spec = importlib.util.spec_from_file_location(name, os.path.join(ROOT, path))
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules[name] = mod            # required by dataclasses on recent Python versions
+    spec.loader.exec_module(mod)
+    return mod
+
+
+audit = load("skills/drf-security/scripts/audit.py", "drf_audit")
+
+
+def run(*args):
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        code = audit.main(list(args))
+    return code, out.getvalue()
+
+
+def findings(target, *extra):
+    code, text = run(target, "--format", "json", "--min-severity", "INFO", "--verbose", *extra)
+    return code, json.loads(text)["findings"]
+
+
+class VulnerableFixtureTests(unittest.TestCase):
+    EXPECTED = {
+        "DJ001", "DJ002", "DJ003", "DJ004", "DJ013", "DRF001", "DRF002", "DRF003", "DRF004", "JWT001", "JWT003",
+        "SER001", "SER002", "SER003", "AUTHZ004", "AUTHZ005", "AUTHZ006", "AUTHZ008", "MASS001", "FILTER001",
+        "INJ001", "INJ003", "INJ004", "INJ005", "SSRF001", "NET001", "CRYPTO003", "PATH001", "ERR001", "SEC001", "CSRF001",
+    }
+
+    def test_detects_every_planted_flaw(self):
+        code, items = findings(os.path.join(FIXTURES, "vulnerable_app"))
+        found = {f["rule"] for f in items}
+        self.assertEqual(code, 1, "HIGH findings must fail the run")
+        self.assertFalse(self.EXPECTED - found, f"missed: {sorted(self.EXPECTED - found)}")
+
+    def test_findings_have_locations_and_fingerprints(self):
+        _, items = findings(os.path.join(FIXTURES, "vulnerable_app"))
+        for f in items:
+            self.assertGreaterEqual(f["line"], 1)
+            self.assertTrue(f["file"])
+            self.assertEqual(len(f["fingerprint"]), 16)
+
+
+class SecureFixtureTests(unittest.TestCase):
+    def test_no_medium_or_high(self):
+        code, items = findings(os.path.join(FIXTURES, "secure_app"))
+        bad = [f for f in items if f["severity"] in ("MEDIUM", "HIGH")]
+        self.assertEqual(code, 0)
+        self.assertEqual(bad, [], f"false positives: {[(f['rule'], f['file'], f['line']) for f in bad]}")
+
+
+class FeatureTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+
+    def write(self, name, text):
+        path = os.path.join(self.tmp.name, name)
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write(text)
+        return path
+
+    def test_inline_suppression(self):
+        self.write("a.py", "eval(x)  # drf-security: ignore[INJ003] reviewed: constant input\n")
+        _, items = findings(self.tmp.name)
+        self.assertEqual([f for f in items if f["rule"] == "INJ003"], [])
+
+    def test_file_suppression(self):
+        self.write("a.py", "# drf-security: ignore-file[INJ003]\neval(x)\n")
+        _, items = findings(self.tmp.name)
+        self.assertEqual([f for f in items if f["rule"] == "INJ003"], [])
+
+    def test_baseline_hides_accepted_findings_but_not_new_ones(self):
+        self.write("a.py", "eval(x)\n")
+        base = os.path.join(self.tmp.name, "base.json")
+        code, _ = run(self.tmp.name, "--write-baseline", base)
+        self.assertEqual(code, 0)
+        _, items = findings(self.tmp.name, "--baseline", base)
+        self.assertEqual([f for f in items if f["rule"] == "INJ003"], [])
+        self.write("b.py", "exec(y)\n")
+        _, items = findings(self.tmp.name, "--baseline", base)
+        self.assertEqual({f["file"] for f in items if f["rule"] == "INJ003"}, {"b.py"})
+
+    def test_sarif_is_valid_shape(self):
+        self.write("a.py", "eval(x)\n")
+        code, text = run(self.tmp.name, "--format", "sarif")
+        doc = json.loads(text)
+        self.assertEqual(doc["version"], "2.1.0")
+        result = doc["runs"][0]["results"][0]
+        self.assertEqual(result["level"], "error")
+        self.assertIn("physicalLocation", result["locations"][0])
+        self.assertTrue(doc["runs"][0]["tool"]["driver"]["rules"])
+
+    def test_test_files_are_not_scanned_for_code_rules(self):
+        os.makedirs(os.path.join(self.tmp.name, "tests"))
+        self.write("tests/test_x.py", "eval(x)\n")
+        _, items = findings(self.tmp.name)
+        self.assertEqual([f for f in items if f["rule"] == "INJ003"], [])
+
+    def test_inherited_permission_classes_are_resolved(self):
+        self.write("v.py", (
+            "from rest_framework.views import APIView\n"
+            "class Base(APIView):\n    permission_classes = [IsAuthenticated]\n"
+            "class Child(Base):\n    pass\n"))
+        _, items = findings(self.tmp.name)
+        self.assertEqual([f for f in items if f["rule"] == "AUTHZ001" and "Child" in f["message"]], [])
+
+    def test_fail_on_threshold(self):
+        self.write("a.py", "import hashlib\nhashlib.md5(b'x')\n")
+        code, _ = run(self.tmp.name, "--fail-on", "LOW")
+        self.assertEqual(code, 1)
+        code, _ = run(self.tmp.name, "--fail-on", "HIGH")
+        self.assertEqual(code, 0)
+
+    def test_invalid_directory(self):
+        self.assertEqual(run(os.path.join(self.tmp.name, "nope"))[0], 2)
+
+
+class CatalogueTests(unittest.TestCase):
+    def test_every_rule_has_complete_metadata(self):
+        for rid, (sev, title, cwe, owasp, fix) in audit.RULES.items():
+            self.assertIn(sev, audit.SEV, rid)
+            self.assertTrue(title and cwe.startswith("CWE-") and owasp and fix, rid)
+
+    def test_explain_and_list(self):
+        self.assertEqual(run("--explain", "DRF001")[0], 0)
+        self.assertEqual(run("--explain", "NOPE")[0], 2)
+        code, text = run("--list-rules")
+        self.assertEqual(code, 0)
+        self.assertEqual(len(text.strip().splitlines()), len(audit.RULES))
+
+    def test_rules_used_in_code_exist(self):
+        for _, rule, _ in audit.LINE_RULES:
+            self.assertIn(rule, audit.RULES)
+
+
+if __name__ == "__main__":
+    unittest.main()

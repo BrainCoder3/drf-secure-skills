@@ -1,0 +1,14 @@
+{
+  "name": "drf-secure-skills",
+  "owner": { "name": "BrainCoder3" },
+  "description": "Skills that make AI-written Django REST Framework backends secure, testable and maintainable.",
+  "plugins": [
+    {
+      "name": "drf-secure",
+      "source": "./",
+      "description": "Security audit + red-team + clean-architecture skills for Django REST Framework (static scanner, runtime prober, hardened settings and test templates).",
+      "category": "security",
+      "tags": ["django", "drf", "security", "owasp", "pentest", "python"]
+    }
+  ]
+}

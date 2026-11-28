@@ -1,0 +1,15 @@
+__pycache__/
+*.pyc
+.venv/
+venv/
+.env
+.env.*
+!.env.example
+*.sarif
+audit.json
+schema.json
+st-report*
+zap-report*
+.idea/
+.vscode/
+.DS_Store

@@ -1,0 +1,26 @@
+# Copy to .pre-commit-config.yaml, then:  pip install pre-commit && pre-commit autoupdate && pre-commit install
+# (autoupdate fills in the latest `rev` for each repo; pin them.)
+repos:
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: ""            # run `pre-commit autoupdate`
+    hooks:
+      - id: gitleaks
+  - repo: https://github.com/PyCQA/bandit
+    rev: ""
+    hooks:
+      - id: bandit
+        args: ["-c", "pyproject.toml"]       # or ["-x", "tests"]
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: ""
+    hooks:
+      - id: ruff
+        args: ["--fix"]
+      - id: ruff-format
+  - repo: local
+    hooks:
+      - id: drf-security-audit
+        name: drf-security static audit
+        entry: python .claude/skills/drf-security/scripts/audit.py backend --fail-on HIGH --min-severity MEDIUM
+        language: system
+        pass_filenames: false
+        files: \.py$

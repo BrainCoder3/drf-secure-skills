@@ -1,0 +1,21 @@
+# Changelog
+
+All notable changes to this project are documented here. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
+versioning: [SemVer](https://semver.org/). The plugin version, `plugin.json` and each skill's `metadata.version` move together.
+
+## [1.1.0] - 2026-11-28
+### Added
+- `drf-build`: multi-agent conductor that turns an idea or a specification (cahier des charges) into a traceable plan (REQ/NFR/SEC ids, permission matrix, threat model, slices) and builds it through platform and parallel build waves, a verification swarm and a fix loop that runs until every quality gate is green; asks for the idea/spec when invoked without a target; resumes from `.drf-build/` state.
+- `gates.py`: executable definition of "done" (tests, audit, migrations, traceability, optional deploy/pip-audit/bandit) with JSON reports and stall detection (exit code 3 after N identical failing runs).
+- `trace.py`: requirement-to-test traceability checker (REQ/NFR/SEC ids found in tests; deferred items supported).
+- Eight plugin subagents in `agents/` (architect, implementer, test engineer, security reviewer, red team, code reviewer, QA verifier, performance reviewer) with a shared report contract; portable role prompts for clients without named agents.
+- Plan and ledger templates; orchestration protocol (waves, file ownership, worktrees, stall escalation); verification swarm and end-to-end method; senior engineering standards.
+
+## [1.0.0] - 2026-11-28
+### Added
+- `drf-security`: 8-phase security loop (recon, static scan, hardening, access-control review, red team, fix, prove, report) mapped to the OWASP API Security Top 10 2023; 14-section citable checklist; hardened-settings guide; vibe-coding pitfall catalogue; companion-skill orchestration.
+- `audit.py`: dependency-free static scanner, 72 rules with CWE/OWASP mapping, text/JSON/SARIF output, baselines, inline suppressions, `--deploy` integration.
+- `drf-pentest`: rules of engagement, attack playbook, in-process security test template (anonymous sweep, isolation, mass assignment, error leakage, headers) and `probe.py` black-box prober with local-only safety rails.
+- `drf-clean-architecture`: services/selectors/thin-API layering, debuggability guide (request ids, logging, health, Sentry), testing strategy, refactoring procedure.
+- Drop-in assets: hardened settings, safe exception handler, permissions, trusted-proxy throttles, bounded pagination, request-id middleware, logging config, CI workflow, pre-commit config, `.env.example`.
+- Claude Code plugin + marketplace manifests; installers for Windows/macOS/Linux; unit tests and CI.

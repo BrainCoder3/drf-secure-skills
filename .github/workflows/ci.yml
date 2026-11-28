@@ -1,0 +1,34 @@
+name: ci
+on:
+  push: { branches: [main] }
+  pull_request:
+permissions:
+  contents: read
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        python: ["3.9", "3.12", "3.13"]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "${{ matrix.python }}" }
+      - name: Unit tests (scanner, probe, skill format, manifests)
+        run: python -W error::ResourceWarning -m unittest discover -s tests -v
+      - name: Self-scan the bundled templates
+        run: python skills/drf-security/scripts/audit.py tests/fixtures/secure_app --fail-on MEDIUM
+
+  validate-plugin:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: "22" }
+      - name: Install Claude Code CLI and validate the plugin/marketplace
+        run: |
+          npm install -g @anthropic-ai/claude-code
+          claude plugin validate . --strict
