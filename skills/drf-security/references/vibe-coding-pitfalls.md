@@ -22,7 +22,7 @@ Read once per session. Each item: the failure, why it happens, the rule. The sca
 | 16 | Raw SQL via f-strings, `.extra()`, `eval` for dynamic filters | Dynamic filtering shortcuts | ORM + whitelisted filter fields |
 | 17 | `requests.get(user_url)` (SSRF) / no `timeout` | Link preview/webhook features | Allowlist + private-IP block + no redirects + timeout |
 | 18 | File upload using the client filename and `Content-Type` | Easiest implementation | Random names, content validation, size caps, private storage |
-| 19 | Pagination off (`pagination_class = None`) "for the frontend" | Frontend wants everything | Paginate; cap `max_page_size` |
+| 19 | Pagination off (`pagination_class = None`) "for the frontend" | Frontend wants everything | Paginate; cap `max_page_size`; for short lists read as one array use `BoundedListPagination` (assets/pagination.py), never `pagination_class = None` |
 | 20 | Same serializer for public and admin | Reuse | Separate serializers; assert forbidden keys in tests |
 | 21 | Swagger/OpenAPI public in production | Left on after the demo | Admin-only or off outside DEBUG |
 | 22 | Print/log of request bodies, tokens, passwords while debugging | Debug leftovers | Structured logging with a redaction filter; grep before commit |

@@ -92,7 +92,7 @@ RULES: dict[str, tuple[str, str, str, str, str]] = {
     "SER004": ("MEDIUM", "Serializer Meta.exclude", "CWE-915", "API3", "Use an explicit fields list: new model fields become exposed automatically."),
     "MASS001": ("HIGH", "Request data unpacked into model/ORM call", "CWE-915", "API3", "Validate through a serializer with explicit fields."),
     "FILTER001": ("MEDIUM", "User-controlled ORM filter/ordering", "CWE-943", "API3/API8", "Whitelist filter and ordering fields."),
-    "PAG001": ("LOW", "pagination_class = None", "CWE-770", "API4", "Confirm the list is small and bounded."),
+    "PAG001": ("LOW", "pagination_class = None", "CWE-770", "API4", "An unpaginated list is an unbounded response: use BoundedListPagination (plain array, hard cap) from assets/pagination.py."),
     # --- Injection and unsafe APIs
     "INJ001": ("HIGH", "String-built SQL passed to execute()", "CWE-89", "API8", "Pass parameters separately: cursor.execute(sql, [value])."),
     "INJ002": ("MEDIUM", "raw()/extra()/RawSQL usage", "CWE-89", "API8", "Confirm no user input is concatenated; prefer the ORM."),
@@ -536,8 +536,10 @@ def audit_serializer(cls: ast.ClassDef, rel: str, lines: list[str], c: Collector
             f_src = seg(fields, lines)
             risky = set(re.findall(r"['\"](" + SENSITIVE_WRITE + r")['\"]", f_src))
             ro_src = seg(ro, lines) if ro else ""
+            all_read_only = bool(re.search(r"=\s*\(?\s*fields\b", ro_src))       # read_only_fields = fields
             unprotected = [r for r in risky
-                           if r not in ro_src
+                           if not all_read_only
+                           and r not in ro_src
                            and not re.search(r"\b" + r + r"\b[^\n]*(read_only|write_only)", cls_src)
                            and not (r == "password" and "write_only" in cls_src)]
             if unprotected:

@@ -4,7 +4,7 @@ description: Use when writing, changing, reviewing or deploying a Django REST Fr
 license: MIT
 compatibility: Python 3.9+ on the host to run the bundled scripts; Django 4.2+/DRF 3.14+ targeted (Django 5.2/6.0 specifics noted). Works in Claude Code and any Agent Skills client.
 metadata:
-  version: "1.2.0"
+  version: "1.2.1"
   author: BrainCoder3
   standards: "OWASP API Security Top 10 2023; OWASP Cheat Sheet Series; Django deployment checklist; CWE"
 ---

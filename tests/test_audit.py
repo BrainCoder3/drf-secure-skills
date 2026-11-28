@@ -185,6 +185,39 @@ class HealthScoreTests(unittest.TestCase):
         self.assertEqual(self.score()[1]["overall"], 100)
 
 
+class ReadOnlySerializerTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+
+    def write(self, name, text):
+        with open(os.path.join(self.tmp.name, name), "w", encoding="utf-8") as fh:
+            fh.write(text)
+
+    SERIALIZER = (
+        "from rest_framework import serializers\n"
+        "class AccountDetailSerializer(serializers.ModelSerializer):\n"
+        "    class Meta:\n"
+        "        model = Account\n"
+        "        fields = ['id', 'email', 'role']\n"
+        "        {ro}\n"
+    )
+
+    def sensitive(self, ro):
+        self.write("s.py", self.SERIALIZER.format(ro=ro))
+        _, items = findings(self.tmp.name)
+        return [f for f in items if f["rule"] == "SER001"]
+
+    def test_read_only_fields_equals_fields_protects_everything(self):
+        self.assertEqual(self.sensitive("read_only_fields = fields"), [])
+
+    def test_explicit_read_only_list_protects_listed_fields(self):
+        self.assertEqual(self.sensitive("read_only_fields = ['id', 'role']"), [])
+
+    def test_writable_role_is_still_reported(self):
+        self.assertEqual(len(self.sensitive("read_only_fields = ['id']")), 1)
+
+
 class SettingsSplitAcrossModulesTests(unittest.TestCase):
     """A hardened project may configure LOGGING/CSP outside settings.py: the scanner must not report them as missing."""
 
