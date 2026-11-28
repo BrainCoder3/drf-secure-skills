@@ -4,7 +4,7 @@ description: Use when writing, changing, reviewing or deploying a Django REST Fr
 license: MIT
 compatibility: Python 3.9+ on the host to run the bundled scripts; Django 4.2+/DRF 3.14+ targeted (Django 5.2/6.0 specifics noted). Works in Claude Code and any Agent Skills client.
 metadata:
-  version: "1.1.0"
+  version: "1.2.0"
   author: BrainCoder3
   standards: "OWASP API Security Top 10 2023; OWASP Cheat Sheet Series; Django deployment checklist; CWE"
 ---
@@ -46,6 +46,8 @@ python <skill_dir>/scripts/audit.py <backend_dir> --min-severity LOW
 python <skill_dir>/scripts/audit.py <backend_dir> --verbose          # lists every intentionally public view
 python <skill_dir>/scripts/audit.py <backend_dir> --deploy --settings <module>   # + manage.py check --deploy
 ```
+The report ends with a **health score** (0-100, per category, A-F; formula printed in the output). Record it in the report and use it as a trend
+(`--min-score 80` as a CI gate), never as proof of security: it only measures what the scanner can see.
 Then the external tools when installed (see [references/supply-chain-ci.md](references/supply-chain-ci.md)):
 `pip-audit`, `bandit -r`, `semgrep scan --config p/django`, `gitleaks`. Triage every finding: **confirm by reading code**,
 mark false positives with `# drf-security: ignore[RULE] reason`, never with silence. `--explain RULE` explains a rule.

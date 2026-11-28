@@ -131,6 +131,60 @@ class FeatureTests(unittest.TestCase):
         self.assertEqual(run(os.path.join(self.tmp.name, "nope"))[0], 2)
 
 
+class HealthScoreTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+
+    def write(self, name, text):
+        with open(os.path.join(self.tmp.name, name), "w", encoding="utf-8") as fh:
+            fh.write(text)
+
+    def score(self, *extra):
+        code, text = run(self.tmp.name, "--format", "json", *extra)
+        return code, json.loads(text)["score"]
+
+    def test_clean_project_scores_100(self):
+        self.write("a.py", "x = 1\n")
+        _, s = self.score()
+        self.assertEqual((s["overall"], s["grade"]), (100, "A"))
+
+    def test_severity_points_and_per_rule_cap(self):
+        self.write("a.py", "\n".join(["eval(x)"] * 10) + "\n")       # 10 HIGH findings of ONE rule: capped at 3 x 10 points
+        _, s = self.score()
+        self.assertEqual(s["overall"], 70)
+        self.assertEqual(s["categories"]["Injection and unsafe code"]["score"], 70)
+        self.assertEqual(s["categories"]["Configuration and transport"]["score"], 100)
+
+    def test_distinct_rules_add_up_and_floor_at_zero(self):
+        self.write("a.py", "eval(x)\nimport pickle\npickle.loads(b)\nos.system(c)\nopen(request.GET['f'])\nverify=False\n")
+        _, s = self.score()
+        self.assertLess(s["overall"], 70)
+        self.assertGreaterEqual(s["overall"], 0)
+
+    def test_vulnerable_fixture_fails_and_secure_fixture_is_a(self):
+        bad = json.loads(run(os.path.join(FIXTURES, "vulnerable_app"), "--format", "json")[1])["score"]
+        good = json.loads(run(os.path.join(FIXTURES, "secure_app"), "--format", "json")[1])["score"]
+        self.assertEqual(bad["grade"], "F")
+        self.assertEqual(good["grade"], "A")
+
+    def test_min_score_gate(self):
+        self.write("a.py", "import hashlib\nhashlib.md5(b'x')\n")      # one LOW (1 point): score 99
+        self.assertEqual(run(self.tmp.name, "--min-score", "99")[0], 0)
+        self.assertEqual(run(self.tmp.name, "--min-score", "100")[0], 1)
+
+    def test_text_report_and_sarif_carry_the_score(self):
+        self.write("a.py", "eval(x)\n")
+        _, text = run(self.tmp.name)
+        self.assertIn("Health score: 90/100 (grade A)", text)
+        _, sarif = run(self.tmp.name, "--format", "sarif")
+        self.assertEqual(json.loads(sarif)["runs"][0]["properties"]["healthScore"]["overall"], 90)
+
+    def test_baselined_and_suppressed_findings_do_not_cost_points(self):
+        self.write("a.py", "eval(x)  # drf-security: ignore[INJ003] reviewed\n")
+        self.assertEqual(self.score()[1]["overall"], 100)
+
+
 class CatalogueTests(unittest.TestCase):
     def test_every_rule_has_complete_metadata(self):
         for rid, (sev, title, cwe, owasp, fix) in audit.RULES.items():

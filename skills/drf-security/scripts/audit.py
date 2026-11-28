@@ -33,7 +33,7 @@ import sys
 from dataclasses import asdict, dataclass
 from typing import Iterable, Optional
 
-VERSION = "1.0.0"
+VERSION = "1.1.0"
 SEV = {"INFO": 0, "LOW": 1, "MEDIUM": 2, "HIGH": 3}
 SKIP_DIRS = {"venv", ".venv", "env", ".env", "node_modules", "migrations", "__pycache__", ".git", "staticfiles",
              "site-packages", "build", "dist", ".tox", ".mypy_cache", ".pytest_cache", "htmlcov"}
@@ -613,9 +613,49 @@ def run_deploy_check(root: str, settings: Optional[str], c: Collector) -> None:
 
 
 # --------------------------------------------------------------------------------------------------
+# Health score
+# --------------------------------------------------------------------------------------------------
+POINTS = {"HIGH": 10, "MEDIUM": 4, "LOW": 1, "INFO": 0}
+DUPLICATE_CAP = 3          # one noisy rule cannot zero the score: a rule costs at most POINTS x 3
+CATEGORIES = [             # (name, rule id prefixes) - first match wins, so DEPLOY must precede DEP
+    ("Access control and data exposure", ("AUTHZ", "SER", "MASS", "FILTER")),
+    ("Configuration and transport", ("DJ", "DRF", "JWT", "DEPLOY", "PAG")),
+    ("Injection and unsafe code", ("INJ", "SSRF", "NET", "CSRF", "CRYPTO", "PATH", "ERR", "LOG")),
+    ("Secrets and supply chain", ("SEC", "ENV", "DEP")),
+]
+
+
+def category_of(rule: str) -> str:
+    for name, prefixes in CATEGORIES:
+        if rule.startswith(prefixes):
+            return name
+    return "Other"
+
+
+def grade(score: int) -> str:
+    return "A" if score >= 90 else "B" if score >= 80 else "C" if score >= 70 else "D" if score >= 60 else "F"
+
+
+def compute_score(findings: list[Finding]) -> dict:
+    """100 minus severity points per rule (capped at DUPLICATE_CAP findings per rule), overall and per category. Floor 0."""
+    per_rule: dict[str, list[Finding]] = {}
+    for f in findings:
+        per_rule.setdefault(f.rule, []).append(f)
+    deductions: dict[str, int] = {name: 0 for name, _ in CATEGORIES}
+    for rule, items in per_rule.items():
+        cost = sum(sorted((POINTS[f.severity] for f in items), reverse=True)[:DUPLICATE_CAP])
+        cat = category_of(rule)
+        deductions[cat] = deductions.get(cat, 0) + cost
+    overall = max(0, 100 - sum(deductions.values()))
+    cats = {name: {"score": max(0, 100 - d), "grade": grade(max(0, 100 - d))} for name, d in deductions.items()}
+    return {"overall": overall, "grade": grade(overall), "categories": cats,
+            "method": f"100 - severity points (HIGH {POINTS['HIGH']}, MEDIUM {POINTS['MEDIUM']}, LOW {POINTS['LOW']}), max {DUPLICATE_CAP} findings counted per rule"}
+
+
+# --------------------------------------------------------------------------------------------------
 # Output
 # --------------------------------------------------------------------------------------------------
-def sarif(findings: list[Finding]) -> dict:
+def sarif(findings: list[Finding], score: Optional[dict] = None) -> dict:
     level = {"HIGH": "error", "MEDIUM": "warning", "LOW": "note", "INFO": "note"}
     used = sorted({f.rule for f in findings})
     return {
@@ -635,6 +675,7 @@ def sarif(findings: list[Finding]) -> dict:
                 "locations": [{"physicalLocation": {"artifactLocation": {"uri": f.file.replace("\\", "/")},
                                                    "region": {"startLine": max(f.line, 1)}}}],
             } for f in findings],
+            "properties": {"healthScore": score} if score else {},
         }],
     }
 
@@ -656,6 +697,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     ap.add_argument("--output", help="write the report to a file instead of stdout")
     ap.add_argument("--min-severity", default="LOW", choices=list(SEV), help="hide findings below this level (default LOW)")
     ap.add_argument("--fail-on", default="HIGH", choices=list(SEV), help="exit 1 if a finding is at/above this level (default HIGH)")
+    ap.add_argument("--min-score", type=int, default=0, metavar="N", help="exit 1 if the health score (0-100) is below N (CI gate)")
     ap.add_argument("--exclude", action="append", default=[], metavar="GLOB", help="path glob to skip (repeatable)")
     ap.add_argument("--baseline", help="JSON file of accepted findings (see --write-baseline)")
     ap.add_argument("--write-baseline", help="write current findings as the accepted baseline and exit 0")
@@ -714,6 +756,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         baselined = len(items) - len(kept)
         items = kept
 
+    score = compute_score(items)                       # computed on every finding, before display filters
     public_views = [f for f in items if f.rule == "AUTHZ002"]
     if not a.verbose:
         items = [f for f in items if f.rule != "AUTHZ002"]
@@ -721,9 +764,10 @@ def main(argv: Optional[list[str]] = None) -> int:
     items.sort(key=lambda f: (-SEV[f.severity], f.file, f.line))
 
     if a.format == "json":
-        text = json.dumps({"version": VERSION, "files_scanned": n_files, "findings": [dict(asdict(f), fingerprint=f.fingerprint) for f in items]}, indent=2)
+        text = json.dumps({"version": VERSION, "files_scanned": n_files, "score": score,
+                           "findings": [dict(asdict(f), fingerprint=f.fingerprint) for f in items]}, indent=2)
     elif a.format == "sarif":
-        text = json.dumps(sarif(items), indent=2)
+        text = json.dumps(sarif(items, score), indent=2)
     else:
         out = []
         for f in items:
@@ -736,6 +780,10 @@ def main(argv: Optional[list[str]] = None) -> int:
             out.append("Tip: add --deploy (with production settings) to also run Django's own deployment checks.")
         out.append(f"Scanned {n_files} files. Suppressed inline: {c.suppressed}. Baselined: {baselined}.")
         out.append(f"Summary: HIGH={counts['HIGH']} MEDIUM={counts['MEDIUM']} LOW={counts['LOW']} INFO={counts['INFO']}")
+        out.append(f"Health score: {score['overall']}/100 (grade {score['grade']})")
+        for name, cat in score["categories"].items():
+            out.append(f"  {name:36} {cat['score']:>3}/100  {cat['grade']}")
+        out.append("  (static-scan score: it measures what the scanner can see, it is not a security guarantee)")
         out.append("Heuristic scan only: confirm each finding by reading the code, then walk references/checklist.md and run the red-team phase.")
         text = "\n".join(out)
 
@@ -744,7 +792,8 @@ def main(argv: Optional[list[str]] = None) -> int:
             fh.write(text + "\n")
     else:
         print(text)
-    return 1 if any(SEV[f.severity] >= SEV[a.fail_on] for f in items) else 0
+    below_min = a.min_score and score["overall"] < a.min_score
+    return 1 if (below_min or any(SEV[f.severity] >= SEV[a.fail_on] for f in items)) else 0
 
 
 if __name__ == "__main__":

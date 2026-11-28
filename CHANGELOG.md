@@ -3,6 +3,10 @@
 All notable changes to this project are documented here. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versioning: [SemVer](https://semver.org/). The plugin version, `plugin.json` and each skill's `metadata.version` move together.
 
+## [1.2.0] - 2026-11-28
+### Added
+- `audit.py` health score: 0-100 overall plus four category scores (access control and data exposure, configuration and transport, injection and unsafe code, secrets and supply chain) with A-F grades. Formula: 100 minus severity points (HIGH 10, MEDIUM 4, LOW 1), at most 3 findings counted per rule so one noisy rule cannot zero the score. Shown in text, JSON (`score`) and SARIF (`properties.healthScore`); `--min-score N` turns it into a CI gate. Suppressed and baselined findings cost nothing.
+
 ## [1.1.0] - 2026-11-28
 ### Added
 - `drf-build`: multi-agent conductor that turns an idea or a specification (cahier des charges) into a traceable plan (REQ/NFR/SEC ids, permission matrix, threat model, slices) and builds it through platform and parallel build waves, a verification swarm and a fix loop that runs until every quality gate is green; asks for the idea/spec when invoked without a target; resumes from `.drf-build/` state.

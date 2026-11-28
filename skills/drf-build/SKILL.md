@@ -4,7 +4,7 @@ description: Use to build or vibe-code a Django REST Framework backend from an i
 license: MIT
 compatibility: Python 3.9+ for the bundled scripts; Django 4.2+/DRF 3.14+. Multi-agent mode needs a client with a subagent tool (Claude Code Agent/Task); without one, the same roles run sequentially. Companion skills drf-security, drf-pentest and drf-clean-architecture should be installed.
 metadata:
-  version: "1.1.0"
+  version: "1.2.0"
   author: BrainCoder3
   standards: "OWASP API Security Top 10 2023; HackSoft Django Styleguide; Twelve-Factor App"
 ---

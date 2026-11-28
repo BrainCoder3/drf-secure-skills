@@ -21,7 +21,7 @@ tests, and reports what is proven and what is not.
 Bundled, dependency-free tooling (Python 3.9+):
 
 - `gates.py` / `trace.py` (drf-build) - the executable definition of "done": `gates.py init|run` (tests, audit, migrations, traceability, optional deploy/pip-audit/bandit; stall detection) and `trace.py` (every requirement must be proven by a tagged test).
-- `audit.py` - static scanner, **72 rules** (settings, access control, serializers, injection, SSRF, secrets, hygiene) with CWE/OWASP mapping; text, JSON and **SARIF** output; baselines; inline suppressions; `--deploy` runs `manage.py check --deploy`.
+- `audit.py` - static scanner with a **0-100 health score** (per category, A-F, `--min-score` CI gate), **72 rules** (settings, access control, serializers, injection, SSRF, secrets, hygiene) with CWE/OWASP mapping; text, JSON and **SARIF** output; baselines; inline suppressions; `--deploy` runs `manage.py check --deploy`.
 - `probe.py` - black-box prober for a **running local** API (anonymous access, sensitive keys, headers, CORS, host header, error leakage, pagination caps, IDOR, cookie flags, anonymous writes, brute force). Refuses non-local targets by default.
 - Drop-in templates (`skills/drf-security/assets/`): hardened settings, safe exception handler, permissions, trusted-proxy throttles, bounded pagination, request-id middleware, logging config, GitHub Actions workflow, pre-commit config, `.env.example`; and a security **test suite template** (`skills/drf-pentest/assets/test_api_security.py`).
 
