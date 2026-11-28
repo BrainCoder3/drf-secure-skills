@@ -3,6 +3,10 @@
 All notable changes to this project are documented here. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versioning: [SemVer](https://semver.org/). The plugin version, `plugin.json` and each skill's `metadata.version` move together.
 
+## [1.2.2] - 2026-11-28
+### Added
+- OpenAPI hygiene: `drf-security/assets/openapi_auth_extension.py` (describe a custom authentication class to drf-spectacular) and `drf-pentest/assets/test_openapi_schema.py` (schema must generate with zero warnings, unique operation ids, declared auth scheme); checklist item SC-03 extended. Validated on a real project: 351 schema warnings and 108 errors reduced to zero.
+
 ## [1.2.1] - 2026-11-28
 ### Added
 - `assets/pagination.py`: `BoundedListPagination` - keeps a plain-array response but caps the list, signals truncation (`X-Result-Truncated`) and logs a warning; the recommended replacement for `pagination_class = None` (rule PAG001).

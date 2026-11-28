@@ -4,7 +4,7 @@ description: Use when writing, restructuring or reviewing Django REST Framework 
 license: MIT
 compatibility: Django 4.2+/DRF 3.14+, Python 3.9+. Conventions follow the HackSoft Django Styleguide and the Twelve-Factor App; adapt to the project's existing style before introducing new patterns.
 metadata:
-  version: "1.2.1"
+  version: "1.2.2"
   author: BrainCoder3
   standards: "HackSoft Django-Styleguide; Twelve-Factor App; Django logging docs; OWASP Logging/Error Handling cheat sheets"
 ---

@@ -123,7 +123,7 @@ Handling, Secrets), Django 5.2 security docs and deployment checklist, DRF docs.
 ## SC - Supply chain and inventory (API9, API10)
 - SC-01 Dependencies pinned; `pip-audit` clean in CI; Django/DRF on supported security releases. [DEP001, DEP002]
 - SC-02 Every new dependency verified on PyPI (exact name, maintainers, downloads) before install: AI assistants hallucinate package names.
-- SC-03 Route inventory kept (OpenAPI schema committed/diffed); no orphan debug/test endpoints; old API versions retired.
+- SC-03 Route inventory kept (OpenAPI schema committed/diffed); no orphan debug/test endpoints; old API versions retired. The schema generates with zero warnings (`manage.py spectacular --fail-on-warn --validate`), declares the auth scheme (`assets/openapi_auth_extension.py`) and is guarded by a test (`drf-pentest/assets/test_openapi_schema.py`).
 - SC-04 `bandit` and `semgrep` (p/django) in CI; Dependabot/Renovate on.
 - SC-05 Production image/host patched; no dev packages or debug tools in production.
 
