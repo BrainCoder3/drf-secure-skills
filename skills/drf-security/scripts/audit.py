@@ -412,7 +412,7 @@ SENSITIVE_WRITE = r"is_staff|is_superuser|password|role|owner|owner_id|user|user
 HARD_FIELDS = {"is_staff", "is_superuser", "permissions", "groups", "password"}
 
 
-def audit_python(path: str, rel: str, c: Collector) -> None:
+def audit_python(path: str, rel: str, c: Collector) -> Optional[SyntaxError]:
     src = read(path)
     lines = src.splitlines()
     test = is_test_path(rel)
@@ -433,12 +433,13 @@ def audit_python(path: str, rel: str, c: Collector) -> None:
             if rx.search(line):
                 local.add(rule, rel, i, sev=sev, snippet=line)
 
-    if not test:
-        try:
-            tree = ast.parse(src)
-        except SyntaxError:
-            tree = None
-        if tree is not None:
+    parse_error = None
+    try:
+        tree = ast.parse(src)
+    except SyntaxError as error:
+        parse_error = error
+    else:
+        if not test:
             audit_ast(tree, rel, lines, local)
 
     for f in local.items:
@@ -446,6 +447,7 @@ def audit_python(path: str, rel: str, c: Collector) -> None:
             c.suppressed += 1
             continue
         c.items.append(f)
+    return parse_error
 
 
 def effective_attr(cls: ast.ClassDef, name: str, classes: dict[str, ast.ClassDef], depth: int = 0) -> Optional[ast.Assign]:
@@ -735,9 +737,16 @@ def main(argv: Optional[list[str]] = None) -> int:
     audit_settings(settings_files, root, c, csp_elsewhere)
     audit_urls(root, a.exclude, c)
     n_files = 0
+    scan_errors = []
     for p in py_files(root, a.exclude):
-        n_files += 1
-        audit_python(p, os.path.relpath(p, root).replace("\\", "/"), c)
+        rel = os.path.relpath(p, root).replace("\\", "/")
+        error = audit_python(p, rel, c)
+        if error is None:
+            n_files += 1
+        else:
+            scan_errors.append({"file": rel, "line": error.lineno, "message": error.msg})
+    if n_files == 0 and not scan_errors:
+        scan_errors.append({"file": None, "line": None, "message": "No Python files found to scan."})
     audit_repo(root, a.exclude, c)
     if a.deploy:
         run_deploy_check(root, a.settings, c)
@@ -750,7 +759,7 @@ def main(argv: Optional[list[str]] = None) -> int:
             seen.add(k)
             items.append(f)
 
-    if a.write_baseline:
+    if a.write_baseline and not scan_errors:
         with open(a.write_baseline, "w", encoding="utf-8") as fh:
             json.dump(sorted({f.fingerprint for f in items}), fh, indent=2)
         print(f"baseline written: {len(items)} findings accepted -> {a.write_baseline}")
@@ -763,7 +772,8 @@ def main(argv: Optional[list[str]] = None) -> int:
         baselined = len(items) - len(kept)
         items = kept
 
-    score = compute_score(items)                       # computed on every finding, before display filters
+    # Compute the score before display filters, and only for a complete scan.
+    score = None if scan_errors else compute_score(items)
     public_views = [f for f in items if f.rule == "AUTHZ002"]
     if not a.verbose:
         items = [f for f in items if f.rule != "AUTHZ002"]
@@ -772,9 +782,12 @@ def main(argv: Optional[list[str]] = None) -> int:
 
     if a.format == "json":
         text = json.dumps({"version": VERSION, "files_scanned": n_files, "score": score,
+                           "scan_errors": scan_errors,
                            "findings": [dict(asdict(f), fingerprint=f.fingerprint) for f in items]}, indent=2)
     elif a.format == "sarif":
-        text = json.dumps(sarif(items, score), indent=2)
+        report = sarif(items, score)
+        report["runs"][0]["properties"]["scanErrors"] = scan_errors
+        text = json.dumps(report, indent=2)
     else:
         out = []
         for f in items:
@@ -787,10 +800,16 @@ def main(argv: Optional[list[str]] = None) -> int:
             out.append("Tip: add --deploy (with production settings) to also run Django's own deployment checks.")
         out.append(f"Scanned {n_files} files. Suppressed inline: {c.suppressed}. Baselined: {baselined}.")
         out.append(f"Summary: HIGH={counts['HIGH']} MEDIUM={counts['MEDIUM']} LOW={counts['LOW']} INFO={counts['INFO']}")
-        out.append(f"Health score: {score['overall']}/100 (grade {score['grade']})")
-        for name, cat in score["categories"].items():
-            out.append(f"  {name:36} {cat['score']:>3}/100  {cat['grade']}")
-        out.append("  (static-scan score: it measures what the scanner can see, it is not a security guarantee)")
+        if score is None:
+            out.append("Health score unavailable: incomplete scan.")
+            for error in scan_errors:
+                location = f"{error['file']}:{error['line']}: " if error["file"] else ""
+                out.append(f"Scan error: {location}{error['message']}")
+        else:
+            out.append(f"Health score: {score['overall']}/100 (grade {score['grade']})")
+            for name, cat in score["categories"].items():
+                out.append(f"  {name:36} {cat['score']:>3}/100  {cat['grade']}")
+            out.append("  (static-scan score: it measures what the scanner can see, it is not a security guarantee)")
         out.append("Heuristic scan only: confirm each finding by reading the code, then walk references/checklist.md and run the red-team phase.")
         text = "\n".join(out)
 
@@ -799,6 +818,8 @@ def main(argv: Optional[list[str]] = None) -> int:
             fh.write(text + "\n")
     else:
         print(text)
+    if scan_errors:
+        return 1
     below_min = a.min_score and score["overall"] < a.min_score
     return 1 if (below_min or any(SEV[f.severity] >= SEV[a.fail_on] for f in items)) else 0
 

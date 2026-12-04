@@ -144,6 +144,29 @@ class HealthScoreTests(unittest.TestCase):
         code, text = run(self.tmp.name, "--format", "json", *extra)
         return code, json.loads(text)["score"]
 
+    def test_empty_project_fails_without_a_score(self):
+        code, text = run(self.tmp.name, "--format", "json", "--min-score", "100")
+        report = json.loads(text)
+        self.assertEqual(code, 1)
+        self.assertEqual(report["files_scanned"], 0)
+        self.assertIsNone(report["score"])
+        self.assertIn("No Python files", report["scan_errors"][0]["message"])
+
+    def test_syntax_error_marks_a_partial_scan_incomplete(self):
+        self.write("good.py", "x = 1\n")
+        self.write("broken.py", "def broken(:\n")
+        code, text = run(self.tmp.name, "--format", "json", "--min-score", "100")
+        report = json.loads(text)
+        self.assertEqual(code, 1)
+        self.assertEqual(report["files_scanned"], 1)
+        self.assertIsNone(report["score"])
+        self.assertEqual(report["scan_errors"][0]["file"], "broken.py")
+        self.assertEqual(report["scan_errors"][0]["line"], 1)
+        code, text = run(self.tmp.name, "--format", "sarif")
+        self.assertEqual(code, 1)
+        props = json.loads(text)["runs"][0]["properties"]
+        self.assertEqual(props["scanErrors"], report["scan_errors"])
+
     def test_clean_project_scores_100(self):
         self.write("a.py", "x = 1\n")
         _, s = self.score()
